@@ -27,11 +27,17 @@ textarea{width:100%;padding:12px;margin-top:6px;background:#101929;border:1px so
 @media(min-width:650px){dialog{width:540px}form{display:grid;grid-template-columns:1fr 1fr;gap:12px}form>*:not(label),form label:last-of-type,form label:nth-of-type(7){grid-column:1/-1}form label{margin:0}}
 @media(max-width:670px){nav .ico{display:block;margin:0 auto 5px}.stats .ico{display:none}.stats article{padding:13px}nav button{flex:1}header{padding:13px 3%}h1{font-size:23px}}
 @media(prefers-reduced-motion:no-preference){dialog[open],#view>section{animation:rise .25s ease-out}@keyframes rise{from{opacity:0;transform:translateY(5px)}}}
+#market{margin:16px 0;padding:17px;background:#0d1627;border-radius:16px;border:1px solid #223452}summary{cursor:pointer;color:#93baff;font-weight:600}#watch{display:flex;overflow:auto;gap:12px;margin:16px 0}.ticker{min-width:245px;padding:14px;background:#101f38;border-radius:14px}.ticker b{font-size:20px}#history{max-width:660px;margin:20px auto}#market input{width:170px}#alerts:empty{display:none}
 </style>
 <header><svg width="35" height="35" viewBox="0 0 36 36"><rect width="36" height="36" rx="10" fill="#246aff"/><path d="M7 26L17 8L28 26H22L17 17L12 26Z" fill="white"/></svg><strong>Ahmadila <em>Assets</em></strong><nav id="tabs"></nav><select class=end id=mode aria-label="Portofolio"><option value=demo>Data contoh</option><option value=mine>Data saya</option></select></header>
 <main><div class=row><h1 id=heading></h1><button class="primary end" onclick="openForm()">＋ Tambah transaksi</button></div>
-<p id=info></p><div id=view></div>
-<footer><div class=row><button onclick="saveFile()">↓ Cadangkan JSON</button><label class=btn>Impor JSON<input hidden type=file accept=".json" onchange="restore(this)"></label><button onclick="csv()">↓ Ekspor laporan CSV</button></div><p>Data disimpan di browser ini. Cadangkan sebelum pindah perangkat atau membersihkan browser. Harga dan kurs dalam rupiah diperbarui manual.</p></footer></main>
+<p id=info></p><div class=row><small id=status></small><button id=sync onclick="refresh()">↻ Perbarui harga</button></div>
+<p class=pos role=status id=alerts></p>
+<details id=market><summary>★ Pantauan pasar & target harga</summary>
+<p>Kripto IDR tiap 60 detik • Kurs harian • Target tampil selama aplikasi dibuka. Tambahkan kode yang sama untuk mengganti target.</p>
+<form class=row onsubmit="addWatch(event)"><input id=symbol required placeholder="Kode, mis. BTC" maxlength=32><select id=assetType aria-label="Jenis aset"></select><select id=way aria-label="Arah"><option>Naik ke ≥</option><option>Turun ke ≤</option></select><input id=target type=number min=0 step=any placeholder="Target Rp (opsional)"><button class=primary>☆ Pantau</button></form>
+<div id=watch></div><div class=row><select id=pick aria-label="Grafik aset"></select><label>USD <input id=usd type=number min=0 value=1 step=any style="width:110px" oninput="paint()"></label><em id=conversion></em><button class=end onclick="feed()">Sumber tambahan</button></div><p id=history></p></details><div id=view></div>
+<footer><div class=row><button onclick="saveFile()">↓ Cadangkan JSON</button><label class=btn>Impor JSON<input hidden type=file accept=".json" onchange="restore(this)"></label><button onclick="csv()">↓ Ekspor laporan CSV</button></div><p>Data disimpan di browser ini. Cadangkan sebelum pindah perangkat atau membersihkan browser. Harga otomatis hanya untuk kode yang didukung. Jika koneksi gagal, nilai memakai arsip harga atau harga manual terakhir.</p></footer></main>
 <dialog id=modal><form id=entry><div class=row><strong>Catatan investasi</strong><button type=button class=end onclick="modal.close()">✕</button></div>
 <label>Tanggal<input name=d type=date required></label><label>Aktivitas<select name=t onchange="fields()"></select></label>
 <label>Kode aset<input name=s required maxlength=32 list=codes placeholder="BBCA, BTC, USD" onchange="matchAsset()"></label><datalist id=codes></datalist>
@@ -105,7 +111,7 @@ for(let r of a)if((r.note!=null&&(typeof r.note!=="string"||r.note.length>500))|
 a.sort((a,b)=>a.d.localeCompare(b.d));calc(a);return a}
 let page=0,rows,edit=-1,annual=false,year=+today.slice(0,4),range=12,filter='',report=[]
 const key=()=>'ahmadila.v1.'+$('mode').value
-function load(){rows=check(JSON.parse(localStorage.getItem(key())||'null')||($('mode').value==='demo'?demo():[]));filter='';render()}
+function load(){watchLoad();rows=check(JSON.parse(localStorage.getItem(key())||'null')||($('mode').value==='demo'?demo():[]));filter='';render()}
 function commit(a){try{check(a);localStorage.setItem(key(),JSON.stringify(a));rows=a;render();$('modal').close()}catch(e){alert(e.message)}}
 function fields(){
 let t=F.t.value
@@ -127,14 +133,14 @@ function periods(y=year){
 let first=+(rows[0]?.d||today).slice(0,4),now=+today.slice(0,4)
 return Array.from({length:annual?now-first+1:y===now?+today.slice(5,7):12},(_,i)=>{
 let label=annual?String(first+i):y+'-'+String(i+1).padStart(2,'0')
-let a=calc(rows,label),b=calc(rows,label+'~')
+let a=valuation(label),b=valuation(label+'~')
 return [label,a.value,b.flow-a.flow,b.income-a.income,b.fees-a.fees,b.real-a.real,b.value,b.profit-a.profit]})}
 function table(head,data){return '<div class=scroll><table><thead><tr>'+head.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+data.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table>'+(data.length?'':'<p>Belum ada catatan. Tambahkan transaksi pertamamu.</p>')+'</div>'}
 function card(title,value,note='',cls=''){return '<article class="'+cls+'"><small>'+icon(cls?4:title.includes('bulan')?6:title.includes('tahun')?3:5)+title+'</small><b>'+value+'</b><small>'+note+'</small></article>'}
 function chart(){
 let a=Array.from({length:range},(_,i)=>{
 let d=new Date(+today.slice(0,4),+today.slice(5,7)-range+i,1),m=date(d).slice(0,7)
-return [m,calc(rows,m+'~').value,d.toLocaleString('id-ID',{month:'short'})]})
+return [m,valuation(m+'~').value,d.toLocaleString('id-ID',{month:'short'})]})
 let max=Math.max(1,...a.map(x=>x[1])),min=Math.min(...a.map(x=>x[1]))*.97
 let pts=a.map((x,i)=>[24+552*i/(range-1),185-150*(x[1]-min)/(max-min)])
 return '<article style="flex:2 1 480px"><div class=row><h2>'+icon(5)+'Nilai portofolio</h2><select class=end aria-label="Rentang" onchange="range=+this.value;render()">'+[3,6,12].map(n=>'<option value='+n+(range===n?' selected':'')+'>'+n+' bulan</option>').join('')+'</select></div><p id=point>'+a.at(-1)[0]+' · '+rp(a.at(-1)[1])+'</p><svg viewBox="0 0 600 225" width="100%"><defs><linearGradient id=g x2="0" y2="1"><stop stop-color="#2376ff" stop-opacity=".55"/><stop offset="1" stop-color="#2376ff" stop-opacity="0"/></linearGradient></defs>'+[35,85,135,185].map(y=>'<path stroke="#243046" stroke-dasharray="5 5" d="M24 '+y+'h552"/>').join('')+'<polygon fill="url(#g)" points="24,190 '+pts.join(' ')+' 576,190"/><polyline fill="none" stroke="#448aff" stroke-width="4" points="'+pts.join(' ')+'"/>'+pts.map(([x,y],i)=>'<g onpointerenter="document.getElementById(\'point\').textContent=this.dataset.v" onclick="document.getElementById(\'point\').textContent=this.dataset.v" data-v="'+a[i][0]+' · '+rp(a[i][1])+'"><circle cx="'+x+'" cy="'+y+'" r="5" fill="#78caff"/><text text-anchor="middle" x="'+x+'" y="216" fill="#a2b7d4" font-size="14">'+a[i][2]+'</text><rect x="'+(x-21)+'" width="42" height="220" fill="transparent"/></g>').join('')+'</svg></article>'}
@@ -145,7 +151,7 @@ let p=z.holdings.filter(x=>x.c===c).reduce((a,x)=>a+x.value,0)/z.value*100
 if(p){parts.push(colors[i]+' '+angle+'% '+(angle+=p)+'%');legend+='<button class=legend title="Lihat aset" onclick="page=1;filter=cats['+i+'];render()"><i style="background:'+colors[i]+'"></i>'+c+'<span style="float:right;color:white">'+p.toFixed(1)+'%</span></button>'}})
 return '<article style="flex:1 1 260px"><h2>'+icon(7)+'Alokasi aset</h2><div class=ring style="background:conic-gradient('+(parts.join(',')||'#243046,#243046')+')"><div><b>'+z.holdings.length+'</b><small>Aset aktif</small></div></div>'+legend+'</article>'}
 function render(){
-let z=calc(rows),m=calc(rows,today.slice(0,7)),y=calc(rows,today.slice(0,4))
+paint();let z=valuation(),m=valuation(today.slice(0,7)),y=valuation(today.slice(0,4))
 $('tabs').innerHTML=pages.map((x,i)=>'<button class="'+(page===i?'on':'')+'" onclick="page='+i+';filter=\'\';render()">'+icon(i)+x+'</button>').join('')
 $('heading').textContent=pages[page]+(page===0?' investasi':'')
 $('info').textContent=($('mode').value==='demo'?'Simulasi • Pilih Data saya untuk mulai mencatat.':'Portofolio pribadi • Tersimpan lokal.')+'  '+today
@@ -177,7 +183,127 @@ async function restore(input){try{let a=check(JSON.parse(await input.files[0].te
 $('entry').oninput=preview
 F.t.onchange=()=>{fields();preview()}
 document.querySelector('main .primary').innerHTML=icon(8)+'Tambah transaksi'
+const quotes={}, series=JSON.parse(localStorage.getItem('aa.series')||'{}')
+let watch=[],busy=false,focusCode='',fxTime=0
+const idFor=(c,s)=>cats.indexOf(c)+':'+s
+function watchLoad(){
+ watch=JSON.parse(localStorage.getItem(key()+'.watch')||'null')||[{s:'BTC',c:'Kripto'},{s:'USD',c:'Forex'}]
+ focusCode=''
+}
+function watchSave(){
+ localStorage.setItem(key()+'.watch',JSON.stringify(watch));paint()
+}
+function addWatch(e){
+ e.preventDefault()
+ let s=$('symbol').value.trim().toUpperCase(),c=$('assetType').value
+ if(!/^[A-Z0-9 ._/-]{1,32}$/.test(s))return alert('Periksa kode aset.')
+ let w={s,c,target:Number($('target').value),below:$('way').selectedIndex===1}
+ watch=watch.filter(x=>x.s!==s||x.c!==c)
+ watch.unshift(w);focusCode=idFor(c,s);watchSave();refresh()
+}
+function put(id,p,src,d=today){
+ p=Number(p)
+ if(!Number.isFinite(p)||p<=0||!/^\d{4}-\d\d-\d\d$/.test(d)||d>today)return
+ quotes[id]={p,src,d,time:Date.now()}
+}
+function fresh(id){
+ let q=quotes[id]
+ return q&&Date.now()-q.time<(id.startsWith('3:')?7200000:95000)?q:null
+}
+async function json(url){
+ let r=await fetch(url,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(10000)})
+ if(!r.ok)throw Error('HTTP '+r.status)
+ return r.json()
+}
+async function cryptoPrices(){
+ let a=await json('https://indodax.com/api/ticker_all').catch(()=>json('/market/crypto'))
+ for(let [pair,x] of Object.entries(a.tickers))if(pair.endsWith('_idr'))put('1:'+pair.slice(0,-4).toUpperCase(),x.last,'Indodax')
+}
+async function rates(){
+ if(Date.now()-fxTime<3600000)return
+ let a=await json('https://api.frankfurter.dev/v2/rates?base=IDR').catch(()=>json('/market/fx'))
+ for(let x of a)if(x.base==='IDR')put('3:'+x.quote,1/x.rate,'Frankfurter',x.date)
+ if(fresh('3:USD'))fxTime=Date.now()
+}
+async function extra(){
+ let url=localStorage.getItem('aa.feed')
+ if(!url)return
+ let a=await json(url)
+ for(let x of a)if(cats.includes(x.category)&&typeof x.symbol==='string'&&typeof x.date==='string')put(idFor(x.category,x.symbol),x.idr,'Eksternal',x.date)
+}
+function feed(){
+ let url=prompt('URL HTTPS JSON publik untuk harga tambahan. Kosongkan untuk menghapus. Jangan masukkan kunci API.',localStorage.getItem('aa.feed')||'')
+ if(url===null)return
+ if(url&&!/^https:\/\//i.test(url))return alert('Gunakan HTTPS.')
+ localStorage.setItem('aa.feed',url)
+ for(let k in quotes)if(quotes[k].src==='Eksternal')delete quotes[k]
+ refresh()
+}
+function universe(){
+ let a=new Map()
+ for(let x of [...watch,...calc(rows).holdings])a.set(idFor(x.c,x.s),x)
+ return a
+}
+async function refresh(){
+ if(busy)return
+ busy=true;$('sync').disabled=true;$('status').textContent='Memuat harga…'
+ try{
+ let res=await Promise.allSettled([cryptoPrices(),rates(),extra()])
+ let count=0
+ for(let id of universe().keys()){
+ let q=fresh(id)
+ if(!q)continue
+ count++
+ let history=series[id]||[]
+ series[id]=[...history.filter(x=>x.d!==today),{d:today,p:q.p,asOf:q.d}].slice(-730)
+ }
+ localStorage.setItem('aa.series',JSON.stringify(series))
+ $('status').textContent=(res.some(x=>x.status==='rejected')?'Ada sumber yang gagal. ':'')+count+' aset terhubung • dicek '+new Date().toLocaleTimeString('id-ID')
+ if(page!==2&&!$('modal').open)render()
+ else paint()
+ }catch(e){$('status').textContent='Gagal memperbarui harga. Periksa koneksi atau penyimpanan.'}
+ finally{busy=false;$('sync').disabled=false}
+}
+function paint(){
+ let notice=[],all=[...universe().keys()]
+ $('watch').innerHTML=watch.map((w,i)=>{
+ let id=idFor(w.c,w.s),q=fresh(id),hit=q&&w.target&&(w.below?q.p<=w.target:q.p>=w.target)
+ if(hit)notice.push(w.s+' mencapai target '+rp(w.target))
+ return '<div class=ticker><button style="float:right" aria-label="Hapus '+w.s+'" onclick="watch.splice('+i+',1);watchSave()">×</button><strong>'+w.s+'</strong><small> · '+w.c+'</small><b>'+(q?rp(q.p):'—')+'</b><small>'+(q?q.src+' · '+q.d+' '+new Date(q.time).toLocaleTimeString('id-ID'):'Harga otomatis tidak tersedia')+'</small><br>'+(w.target?(w.below?'≤ ':'≥ ')+rp(w.target):'')+'</div>'
+ }).join('')
+ $('alerts').textContent=notice.join(' • ')
+ $('conversion').textContent=fresh('3:USD')?rp(+$('usd').value*quotes['3:USD'].p):'Kurs belum tersedia'
+ if(!all.includes(focusCode))focusCode=all[0]
+ $('pick').innerHTML=all.map((k,i)=>'<option value="'+i+'" '+(k===focusCode?'selected':'')+'>'+k.slice(2)+' · '+cats[+k[0]]+'</option>').join('')
+ $('pick').onchange=()=>{focusCode=all[+$('pick').value];paint()}
+ let data=(series[focusCode]||[]).slice(-90)
+ $('history').textContent='Riwayat harian tersimpan sejak aplikasi dibuka. Grafik muncul setelah dua hari data.'
+ if(data.length>1){
+ let lo=Math.min(...data.map(x=>x.p)),hi=Math.max(...data.map(x=>x.p))
+ let pts=data.map((x,i)=>[10+580*i/(data.length-1),112-96*(x.p-lo)/(hi-lo||1)])
+ $('history').innerHTML='<svg viewBox="0 0 600 130" width="100%"><polyline points="'+pts.join(' ')+'" stroke="#398aff" stroke-width="3" fill="none"/>'+pts.map(([x,y],i)=>'<circle cx="'+x+'" cy="'+y+'" r="5" fill="#75dcff" onpointerenter="readPrice('+i+')" onclick="readPrice('+i+')"/>').join('')+'</svg><span id=readout></span>'
+ readPrice(data.length-1)
+ }
+}
+function readPrice(i){let x=series[focusCode].slice(-90)[i];$('readout').textContent=x.d+' · '+rp(x.p)}
+function valuation(end=today){
+ let z=calc(rows,end)
+ for(let x of z.holdings){
+ let id=idFor(x.c,x.s),q=fresh(id)
+ let item=end>=today?(q||((series[id]||[]).length?{...series[id].at(-1),src:'Arsip'}:null)):(series[id]||[]).filter(v=>v.d<=end).at(-1)
+ if(!item|| (item.asOf||item.d)<x.d)continue
+ let change=item.p*x.q-x.value
+ x.value+=change;x.p=item.p;x.d=(item.src||'Arsip')+' · '+(item.asOf||item.d)
+ z.value+=change;z.profit+=change
+ }
+ z.holdings.sort((a,b)=>b.value-a.value)
+ return z
+}
+$('assetType').innerHTML=opts(cats);$('assetType').value='Kripto'
 F.t.innerHTML=opts(types);F.c.innerHTML=opts(cats);F.d.max=today
 $('mode').onchange=()=>{localStorage.setItem('aa-mode',$('mode').value);year=+today.slice(0,4);load()}
 $('mode').value=localStorage.getItem('aa-mode')||'demo';load()
+refresh()
+setInterval(()=>{if(!document.hidden)refresh()},60000)
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()})
 </script></html>
